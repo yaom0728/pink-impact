@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YAOM · Pink Impact</title>
+<style>html,body,canvas{margin:0;width:100%;height:100%;display:block;overflow:hidden;background:transparent!important;pointer-events:none}</style>
+</head><body><canvas id="rose" aria-hidden="true"></canvas>
+<script>
+(function(){
+'use strict';
+// YAOM Charm Heart 1.7 • impact only. All times are seconds.
+const defaults={auto:1,loop:0,delay:0,duration:2.8,strength:1,reach:1,flash:.86,stars:1,gap:1.25};
+const params=new URLSearchParams(location.search);
+const {sin,cos,PI,exp,min,max,atan2,abs}=Math, tau=2*PI;
+const clamp=(v,lo=0,hi=1)=>max(lo,min(hi,v)), sq=x=>x*x, fract=x=>x-Math.floor(x);
+function ease(a,b,x){let k=clamp((x-a)/(b-a));return k*k*(3-2*k)}
+function config(options){
+  const read=(key,lo,hi)=>{
+    const v=options&&options[key]!=null?options[key]:params.has(key)?params.get(key):defaults[key];
+    return Number.isFinite(+v)?clamp(+v,lo,hi):defaults[key];
+  };
+  return {auto:read('auto',0,1),loop:read('loop',0,1),delay:read('delay',0,120),duration:read('duration',.6,15),
+    strength:read('strength',0,1.4),reach:read('reach',0,2),flash:read('flash',0,1),stars:read('stars',0,1),gap:read('gap',.1,60)};
+}
+function seed(i){
+  let n=(Math.imul(i,747796405)+2891336453)>>>0;
+  n=Math.imul((n>>>((n>>>28)+4))^n,277803737)>>>0;
+  return (((n>>>22)^n)&65535)/65536;
+}
+const pink=[255,82,189],blush=[255,158,205],pearl=[255,245,233],hot=[255,41,138],peony=[255,96,180],
+      orchid=[235,111,244],opal=[255,216,240],white=[255,255,255];
+const rgba=(c,a)=>'rgba('+c.join(',')+','+clamp(a)+')';
+const canvas=document.getElementById('rose'), ctx=canvas.getContext('2d',{alpha:true});
+const fog=document.createElement('canvas'), fctx=fog.getContext('2d',{alpha:true});
+let w,h,aspect,field,dist,sector,blend,job=0,timer=0,running=false,opts=config(),start=0;
+const n=192, rings=new Float32Array(8),colors=new Float32Array(32), lut=new Uint8ClampedArray((n+1)*384*4);
+const sprites=new Map();
+function makeLight(c){
+  const s=document.createElement('canvas');s.width=s.height=256;const g=s.getContext('2d');
+  let grad=g.createRadialGradient(128,128,0,128,128,128);
+  for(const [r,a] of [[0,1],[.29,.46],[.61,.13],[.86,.027],[1,0]])grad.addColorStop(r,rgba(c,a));
+  g.fillStyle=grad;g.fillRect(0,0,256,256);sprites.set(c,s);
+}
+[peony,blush,pearl,pink,orchid,opal,white].forEach(makeLight);
+function resize(){
+  const a=max(1,innerWidth),b=max(1,innerHeight);
+  const scale=min(devicePixelRatio||1,2560/max(a,b),Math.sqrt(3700000/(a*b)));
+  w=canvas.width=max(1,Math.round(a*scale));h=canvas.height=max(1,Math.round(b*scale));aspect=w/h;
+  let ratio=min(1,448/max(w,h));let fw=fog.width=max(1,Math.round(w*ratio)),fh=fog.height=max(1,Math.round(h*ratio));
+  field=fctx.createImageData(fw,fh);dist=new Uint16Array(fw*fh);sector=new Uint32Array(fw*fh);blend=new Float32Array(fw*fh);
+  for(let j=0,k=0;j<fh;j++)for(let i=0;i<fw;i++,k++){
+    let x=2*(i+.5)/fw-1,y=1-2*(j+.5)/fh,angle=fract(atan2(y,x)/tau)*n;
+    dist[k]=Math.round(Math.pow(sq(sq(x))+sq(sq(y)),.25)*300)*4;
+    sector[k]=Math.floor(angle)*1536;blend[k]=fract(angle);
+  }
+  ctx.imageSmoothingEnabled=true;
+}
+function ring(i,r,c,a,c2=c,mix=0){
+  rings[i]=r; let k=i*4;
+  for(let j=0;j<3;j++)colors[k+j]=c[j]+(c2[j]-c[j])*mix;
+  colors[k+3]=255*clamp(a);
+}
+function veil(t,gain,pulse,shock,spread){
+  const a=gain*(.84+.16*pulse);
+  for(let i=0;i<=n;i++){
+    let theta=tau*i/n;
+    let shift=.052*sin(5*theta-2.22*t)+.039*sin(3*theta+3.2*t)+.023*sin(9*theta+1.34*t)-spread;
+    let mix=.5+.5*sin(3*theta+1.8*t+.62*cos(2*theta-t)),hue=.08+.34*(1-mix);
+    ring(0,0,blush,gain*(.019+.12*shock));
+    ring(1,.34+.21*shift,pink,gain*(.033+.16*shock));
+    ring(2,.54+.52*shift,hot,a*(.084+.045*pulse+.15*shock),orchid,hue);
+    ring(3,.705+.69*shift,hot,a*(.195+.105*pulse+.14*shock),orchid,hue);
+    ring(4,.864+.83*shift,hot,a*(.41+.066*mix));
+    ring(5,.987+.77*shift,peony,a*(.58+.08*mix));
+    ring(6,1.11+.63*shift,peony,a*.74,blush,mix);
+    ring(7,1.34+.21*shift,peony,a*.89);
+    let r=0;
+    for(let j=0,k=i*1536;j<360;j++,k+=4){
+      let d=j/300;
+      while(r<6&&d>rings[r+1])r++;
+      const u=(d-rings[r])/(rings[r+1]-rings[r]),z=r*4;
+      for(let p=0;p<4;p++)lut[k+p]=colors[z+p]+u*(colors[z+p+4]-colors[z+p]);
+    }
+  }
+  const data=field.data;
+  for(let k=0,i=0;k<sector.length;k++,i+=4){
+    let src=sector[k]+dist[k],f=blend[k];
+    for(let p=0;p<4;p++)data[i+p]=lut[src+p]+(lut[src+1536+p]-lut[src+p])*f;
+  }
+  fctx.putImageData(field,0,0);ctx.drawImage(fog,0,0,w,h);
+}
+function glow(x,y,rx,ry,color,alpha,rot=0){
+  if(alpha<.002||rx<=0||ry<=0)return;
+  let c=cos(rot),s=sin(rot);
+  ctx.setTransform(c*h*rx,-s*h*rx,s*h*ry,c*h*ry,w*.5+x*h,h*(.5-y));
+  ctx.globalAlpha=clamp(alpha);ctx.drawImage(sprites.get(color),-1,-1,2,2);
+}
+function star(x,y,size,rot,a,c){
+  if(a<.01)return;
+  glow(x,y,1.56*size,1.56*size,c,a*.51);
+  let b=cos(rot)*h*size,d=sin(rot)*h*size;
+  ctx.setTransform(b,-d,d,b,w*.5+x*h,h*(.5-y));ctx.globalAlpha=clamp(a);
+  const g=ctx.createRadialGradient(0,0,0,0,0,1);
+  g.addColorStop(0,rgba(white,1));g.addColorStop(.23,rgba(pearl,.96));g.addColorStop(1,rgba(c,.09));
+  ctx.fillStyle=g;ctx.beginPath();
+  for(let j=0;j<16;j++){
+    const radius=j%4===0?(j%8===0?.73:1):j%2===0?.145:.246;
+    ctx.lineTo(cos(j*tau/16)*radius,sin(j*tau/16)*radius);
+  }
+  ctx.closePath();ctx.fill();glow(x,y,.34*size,.34*size,white,a);
+}
+function ray(angle){
+  let x=cos(angle),y=sin(angle),r=.5/Math.pow(sq(sq(x))+sq(sq(y)),.25);
+  return [r*x*aspect,r*y];
+}
+function clear(){
+  ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.clearRect(0,0,w,h);
+}
+function paint(sec){
+  clear();
+  const phase=sec/opts.duration,t=phase*2.8;
+  const pulse=exp(-sq((phase-.236)/.071))+.89*exp(-sq((phase-.512)/.084));
+  const shock=1-ease(.04,.61,t),gain=opts.strength*(1-ease(.64,1,phase)),beat=clamp(pulse+.82*shock);
+  if(gain<.001)return;
+  const spread=.112*opts.reach+.069*beat+.065*shock;
+  veil(t,gain,beat,shock,spread);
+  for(let i=0;i<34;i++){
+    const u=seed(510+i),angle=tau*(i+.65*u)/34+.08*sin(2.4*t+13*u);
+    const [ax,ay]=ray(angle),q=.5+.5*sin(3.1*t+i*2.371);
+    const r=.94+.194*seed(i+200)-spread*(.72+.39*q),x=ax*r,y=ay*r;
+    const radius=.14+.12*u+.079*q+.029*beat,a=gain*(.27+.37*q+.17*beat),dir=atan2(ay,ax);
+    glow(x,y,radius*1.38,radius*.88,i%3===0?orchid:i%3===1?peony:blush,a,dir);
+    glow(x,y,radius*.86,radius*.46,i%4===0?opal:blush,a*.72,dir);
+  }
+  const impulse=1-ease(.09,.99,t);
+  for(let i=0;i<92;i++){
+    const u=seed(i+630),[ax,ay]=ray(tau*seed(777+i)),q=fract(t*(.58+.44*u)+seed(i+948));
+    const r=.52+.72*q+.108*u-.34*spread;
+    const a=gain*(.21+.49*impulse+.16*beat)*sin(q*PI)*(.28+.72*u);
+    const len=(.043+.146*u)*(.77+1.21*shock+.76*impulse);
+    glow(ax*r,ay*r,len,.009+.049*sq(seed(69+i)),i%4===0?opal:blush,a,atan2(ay,ax));
+  }
+  for(let i=0;i<76;i++){
+    const angle=seed(155+i)*tau+t*(.083*seed(777+i)-.046),[ax,ay]=ray(angle);
+    const u=seed(335+i),q=fract(.275*t+seed(397+i)),r=.583+.58*q+.08*sin(angle*9+t)-spread*.33;
+    const x=ax*r,y=ay*r,c=i%4===0?orchid:i%3===0?pearl:blush,a=gain*sin(q*PI);
+    if(i%2===0){
+      const s=.036+.119*u;
+      glow(x,y,s,s,c,a*(.47+.28*beat));glow(x,y,s*.39,s*.39,opal,a*(.37+.31*beat));
+    }else{
+      const twinkle=sq(.5+.5*sin(4.57*t+i));
+      star(x,y,(.009+u*.042)*(.51+twinkle),.36*sin(angle+t),a*(.38+.62*twinkle)*opts.stars,c);
+    }
+  }
+  const flash=(1-ease(0,.28,t))*opts.flash*min(1,opts.strength);
+  if(flash>.001){
+    const r=1.42+aspect;
+    glow(0,0,r,r,pink,.97*flash);glow(0,0,.54*r,.43*r,blush,.7*flash);
+    glow(0,0,.95,.064,pearl,.54*flash,.155);glow(0,0,.09,.48,pearl,.32*flash,.155);
+    glow(0,0,.36,.36,pearl,.7*flash);
+  }
+}
+function stop(){
+  clearTimeout(timer);cancelAnimationFrame(job);running=false;clear();
+}
+function tick(now){
+  if(!running)return;
+  const t=max(0,(now-start)/1000);
+  if(t>=opts.duration){
+    stop();if(opts.loop)timer=setTimeout(begin,opts.gap*1000);return;
+  }
+  paint(t);job=requestAnimationFrame(tick);
+}
+function begin(){
+  running=true;start=performance.now();tick(start);
+}
+function play(options){
+  stop();opts=config(options);
+  if(opts.delay>0)timer=setTimeout(begin,1000*opts.delay);else begin();
+}
+window.PinkImpact={play,stop};
+window.addEventListener('resize',resize);
+window.addEventListener('pagehide',stop);
+resize();
+if(opts.auto)play();
+})();
+</script></body></html>
